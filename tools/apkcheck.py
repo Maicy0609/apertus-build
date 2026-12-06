@@ -74,9 +74,17 @@ def check(path: Path) -> bool:
         so_bad = arsc_bad = other_bad = 0
         for info in z.infolist():
             if info.compress_type != 0:
-                if info.filename.endswith((".so", ".arsc")):
+                if info.filename.endswith(".arsc"):
+                    # resources.arsc 必须 STORED, 否则 Android 11+ 装不上
                     print(f"  !! {info.filename} 被压缩了, 应为 STORED")
                     ok = False
+                elif info.filename.endswith(".so"):
+                    # .so 是否必须 STORED 取决于 application@extractNativeLibs:
+                    #   false -> 必须 STORED (直接 mmap 加载)
+                    #   true  -> 允许 DEFLATED (安装时解压到 lib 目录)
+                    # 4.0.0 用 false(全 STORED), 4.4.0 改成 true(全压缩) —— 都合法。
+                    # 这里只提示, 不判失败。
+                    print(f"  ~~ {info.filename} 压缩存储 (extractNativeLibs=true 时合法)")
                 continue
             off = data_offset(z, info)
             if info.filename.endswith(".so"):
