@@ -102,6 +102,8 @@ def main() -> int:
     ap.add_argument("manifest", type=Path)
     ap.add_argument("-o", "--out", type=Path)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--only-permissions", action="store_true",
+                    help="只摘 uses-permission, 不删广告组件 (4.4.0 起 dex 侧未剪枝时用)")
     ap.add_argument("--drop-permission", action="append", default=[],
                     help="要摘除的 uses-permission 名字 (可重复)。"
                          "只在元素流里删声明, 不碰字符串池。")
@@ -141,7 +143,7 @@ def main() -> int:
                 kill.add(i)
 
     # 第一步: 类名本身就是广告 SDK 的组件
-    for i, (tag, _s, _e, attrs) in enumerate(elems):
+    for i, (tag, _s, _e, attrs) in enumerate(elems) if not args.only_permissions else []:
         if tag in COMPONENT_TAGS and is_ad(attrs.get("name")):
             kill.add(i)
 
@@ -151,7 +153,7 @@ def main() -> int:
     # 但它的 android:targetActivity 指向的广告 Activity 已经被删了 ——
     # Android 会因此判定 INSTALL_PARSE_FAILED_MANIFEST_MALFORMED。
     # 所以凡是 target 已不存在 (或本身是广告) 的 alias 一并摘掉, 迭代到稳定。
-    while True:
+    while not args.only_permissions:
         alive = {attrs.get("name") for i, (tag, _s, _e, attrs) in enumerate(elems)
                  if tag == "activity" and i not in kill}
         added = False

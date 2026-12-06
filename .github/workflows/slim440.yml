@@ -97,7 +97,9 @@ jobs:
           mkdir -p work/am
           unzip -o -q base/test440.apk AndroidManifest.xml -d work/am
           # 只删声明, 不碰字符串池。保留: 听歌/下载/后台播放/相机录音/壁纸/手电筒。
-          python3 tools/axml_strip.py work/am/AndroidManifest.xml \
+          # 4.4.0 的 dex 侧还没剪枝广告类, 所以这里只摘权限、不动组件声明 ——
+          # 组件删了但类还在, 启动时会走到不存在的入口 (上一版闪退就是这么来的)。
+          python3 tools/axml_strip.py work/am/AndroidManifest.xml --only-permissions \
             --drop-permission android.permission.SYSTEM_ALERT_WINDOW \
             --drop-permission android.permission.MANAGE_EXTERNAL_STORAGE \
             --drop-permission android.permission.QUERY_ALL_PACKAGES \
