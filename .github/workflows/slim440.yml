@@ -26,6 +26,10 @@ on:
       - 'tools/**'
       - 'base/test440.apk'
 
+# 发布 Release 需要写权限 (默认 token 是只读, 不写会 403)
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
