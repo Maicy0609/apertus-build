@@ -36,14 +36,14 @@ PATCHES = [
 .end method""",
     ),
     dict(
-        name="#3 不初始化广告 SDK (AppAdManager.initSdkIfNeeded)",
+        name="#3 广告 SDK 拿不到 appId (AppAdManager.initSdkIfNeeded)",
         file="com/example/newtoolbox/data/ad/AppAdManager.smali",
         method="initSdkIfNeeded(Landroid/content/Context;Ljava/lang/String;Z)V",
-        body=""".method public final initSdkIfNeeded(Landroid/content/Context;Ljava/lang/String;Z)V
-    .registers 9
-
-    return-void
-.end method""",
+        # 不能直接 return-void: 调用方紧接着要读 SDK 状态, 掐掉初始化会 NPE 闪退 (实测)。
+        # 这里只把 appId 参数置空, 原方法体照常执行 —— 它内部本来就有 p2.length() 的
+        # 判空分支, 空 appId 会自己走"不初始化"路径, 状态机保持完整。
+        inject='''const-string p2, ""
+''',
     ),
 ]
 
@@ -95,8 +95,12 @@ def main() -> int:
             continue
 
         s, e = span
-        new = p["body"].split("\n")
-        lines[s:e] = new
+        if p.get("inject"):
+            # 在 .registers 行之后插入
+            reg = next(k for k in range(s, e) if lines[k].strip().startswith(".registers"))
+            lines[reg + 1:reg + 1] = p["inject"].rstrip("\n").split("\n")
+        else:
+            lines[s:e] = p["body"].split("\n")
         target.write_text("\n".join(lines), encoding="utf-8")
         touched.append(str(target.resolve()))
         print(f"OK    {p['name']} -> {p['file']}")
