@@ -19,10 +19,11 @@ name: slim440
 on:
   workflow_dispatch:
     inputs:
-      apply_patches:
-        description: '是否打 smali 补丁 (#1/#3)。false = 只摘权限的对照包'
-        type: boolean
-        default: true
+      patch_set:
+        description: '打哪些补丁: none / policy(#1) / sdk(#3) / all'
+        type: choice
+        options: [all, policy, sdk, none]
+        default: all
   push:
     branches: [main]
     paths:
@@ -72,11 +73,12 @@ jobs:
           set -eux
           ROOTS=""
           for d in work/smali/classes*/; do ROOTS="$ROOTS $d"; done
-          if [ "${{ github.event.inputs.apply_patches || 'true' }}" = "false" ]; then
+          SET="${{ github.event.inputs.patch_set || 'all' }}"
+          if [ "$SET" = "none" ]; then
             echo "对照包模式: 跳过 smali 补丁"
             : > work/touched.txt
           else
-            python3 patch/apply440.py $ROOTS --strict --touched-out work/touched.txt
+            python3 patch/apply440.py $ROOTS --only "$SET" --strict --touched-out work/touched.txt
           fi
 
       - name: 静态闸门

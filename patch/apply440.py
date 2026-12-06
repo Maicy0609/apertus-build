@@ -62,6 +62,9 @@ def find_method(lines, sig):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("roots", nargs="+", help="smali 树根目录")
+    ap.add_argument("--only", default="all",
+                    choices=["all", "policy", "sdk"],
+                    help="只打指定补丁: policy=#1 广告策略, sdk=#3 SDK 初始化")
     ap.add_argument("--strict", action="store_true", help="有补丁未命中则失败")
     ap.add_argument("--touched-out", type=Path, help="写出改动过的文件路径")
     a = ap.parse_args()
@@ -69,7 +72,10 @@ def main() -> int:
     roots = [Path(r) for r in a.roots]
     missed, touched = [], []
 
+    want = {"policy": ["#1"], "sdk": ["#3"], "all": ["#1", "#3"]}[a.only]
     for p in PATCHES:
+        if not any(p["name"].startswith(w) for w in want):
+            continue
         target = None
         for r in roots:
             f = r / p["file"]
