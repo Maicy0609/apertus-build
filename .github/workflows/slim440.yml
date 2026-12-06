@@ -115,6 +115,7 @@ jobs:
       - name: 打包
         run: |
           set -eux
+          mkdir -p out
           SETS=""
           for f in work/new_dex/*.dex; do
             SETS="$SETS --set $(basename "$f")=$f"
