@@ -1,0 +1,155 @@
+name: slim440
+
+# Apertus 4.4.0 专用流水线。
+#
+# 与 slim2.yml 的区别: 4.4.0 是作者的 Kotlin 重写版, 包名换成
+# com.example.newtoolbox, 类名方法名全部可读, 所以:
+#   - 补丁从"按字节码特征猜锚点"变成"按类名+方法名整体替换"
+#   - 不再需要广告 SDK 引用闭包剪枝 (先不动它, 等补丁验证通过再加)
+#   - 不做品牌替换 (资源 ID 在 4.4.0 里全部重排, 留到后续单独处理)
+#
+# 本流程做的事:
+#   1. 8 个 dex 反汇编
+#   2. #1 广告策略恒不可用 + #3 不初始化广告 SDK
+#   3. 四道静态闸门
+#   4. 重新汇编
+#   5. 摘掉广告/追踪类权限声明
+#   6. 打包 + 对齐 + 签名
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/slim440.yml'
+      - 'patch/apply440.py'
+      - 'tools/**'
+      - 'base/test440.apk'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 基线检查
+        run: |
+          set -eux
+          ls -la base/test440.apk
+          unzip -l base/test440.apk | grep -c "classes.*\.dex"
+
+      - name: 反汇编 8 个 dex
+        run: |
+          set -eux
+          rm -rf work/smali work/new_dex
+          mkdir -p work/smali work/new_dex
+          unzip -o -q base/test440.apk 'classes*.dex' -d work/dex
+          CP="tools/smali-baksmali-3.0.10.jar:tools/smali-dexlib2-3.0.10.jar:tools/smali-util-3.0.10.jar:tools/guava.jar:tools/jcommander.jar:tools/antlr-runtime.jar"
+          for d in work/dex/classes*.dex; do
+            n=$(basename "$d" .dex)
+            java -Xmx2g -cp "$CP" com.android.tools.smali.baksmali.Main \
+              d "$d" -o "work/smali/$n"
+            echo "  $n: $(find work/smali/$n -name '*.smali' | wc -l) 个类"
+          done
+
+      - name: 打去变现补丁 (#1 广告策略 + #3 广告 SDK)
+        run: |
+          set -eux
+          ROOTS=""
+          for d in work/smali/classes*/; do ROOTS="$ROOTS $d"; done
+          python3 patch/apply440.py $ROOTS --strict --touched-out work/touched.txt
+
+      - name: 静态闸门
+        run: |
+          set -eux
+          mapfile -t TOUCHED < work/touched.txt
+          echo "闸门覆盖 ${#TOUCHED[@]} 个改动文件"
+          # 寄存器越界: 抓"把参数寄存器当局部变量" (会导致 this 被覆盖 -> VerifyError)
+          python3 tools/smali_regcheck.py "${TOUCHED[@]}"
+          # 类引用存在性: 抓"引用了包里不存在的类" (smali 汇编不校验, 运行期才崩)
+          python3 tools/smali_refcheck.py --roots work/smali/classes* --check "${TOUCHED[@]}"
+
+      - name: 重新汇编
+        run: |
+          set -eux
+          CP="tools/smali-3.0.10.jar:tools/smali-dexlib2-3.0.10.jar:tools/smali-util-3.0.10.jar:tools/guava.jar:tools/jcommander.jar:tools/antlr-runtime.jar"
+          for d in work/smali/classes*/; do
+            n=$(basename "$d")
+            java -Xmx2g -cp "$CP" com.android.tools.smali.smali.Main \
+              assemble "$d" -o "work/new_dex/$n.dex"
+            printf "  %s class_defs=%s\n" "$n.dex" \
+              "$(od -A n -t u4 -j 96 -N 4 "work/new_dex/$n.dex" | tr -d ' ')"
+          done
+
+      - name: 摘掉广告/追踪类权限
+        run: |
+          set -eux
+          mkdir -p work/am
+          unzip -o -q base/test440.apk AndroidManifest.xml -d work/am
+          # 只删声明, 不碰字符串池。保留: 听歌/下载/后台播放/相机录音/壁纸/手电筒。
+          python3 tools/axml_strip.py work/am/AndroidManifest.xml \
+            --drop-permission android.permission.SYSTEM_ALERT_WINDOW \
+            --drop-permission android.permission.MANAGE_EXTERNAL_STORAGE \
+            --drop-permission android.permission.QUERY_ALL_PACKAGES \
+            --drop-permission android.permission.REQUEST_INSTALL_PACKAGES \
+            --drop-permission android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS \
+            --drop-permission android.permission.ACCESS_COARSE_LOCATION \
+            --drop-permission android.permission.ACCESS_FINE_LOCATION \
+            --drop-permission android.permission.GET_TASKS \
+            --drop-permission android.permission.REORDER_TASKS \
+            --drop-permission android.permission.EXPAND_STATUS_BAR \
+            --drop-permission android.permission.CHANGE_WIFI_STATE \
+            --drop-permission android.permission.CHANGE_WIFI_MULTICAST_STATE \
+            --drop-permission android.permission.CHANGE_NETWORK_STATE \
+            --drop-permission "android.permissio.WRITE_EXTERNAL_STORAGE" \
+            --drop-permission com.asus.msa.SupplementaryDID.ACCESS \
+            --drop-permission com.app.yxcds.zy.yz.openadsdk.permission.TT_PANGOLIN \
+            --drop-permission com.app.yxcds.zy.yz.permission.KW_SDK_BROADCAST
+
+      - name: 打包
+        run: |
+          set -eux
+          SETS=""
+          for f in work/new_dex/*.dex; do
+            SETS="$SETS --set $(basename "$f")=$f"
+          done
+          python3 tools/repack.py base/test440.apk out/apertus440-unsigned.apk \
+            --set AndroidManifest.xml=work/am/AndroidManifest.xml $SETS
+
+      - name: 对齐 + 签名
+        run: |
+          set -eux
+          java -jar tools/uber-apk-signer-1.3.0.jar \
+            -a out/apertus440-unsigned.apk -o out/signed \
+            --ks keystore/zhiyin.jks --ksAlias zhiyin \
+            --ksPass zhiyin2026 --ksKeyPass zhiyin2026 --verbose
+
+      - name: 校验
+        run: |
+          set -eux
+          APK=$(ls out/signed/*.apk | head -1)
+          unzip -tqq "$APK" && echo "zip: OK"
+          python3 tools/apkcheck.py "$APK"
+          ls -la out/signed/
+
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eux
+          TAG=latest-440
+          TITLE="Apertus 4.4.0 构建 ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
+              --notes "4.4.0 去广告 (#1 广告策略恒不可用 + #3 不初始化广告 SDK) + 权限最小化。提交: $GITHUB_SHA"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
+              --notes "4.4.0 去广告 (#1 广告策略恒不可用 + #3 不初始化广告 SDK) + 权限最小化。提交: $GITHUB_SHA"
+          fi
+          gh release upload "$TAG" out/signed/*.apk --clobber --repo "$GITHUB_REPOSITORY"
