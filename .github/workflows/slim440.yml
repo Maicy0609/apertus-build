@@ -18,6 +18,11 @@ name: slim440
 
 on:
   workflow_dispatch:
+    inputs:
+      apply_patches:
+        description: '是否打 smali 补丁 (#1/#3)。false = 只摘权限的对照包'
+        type: boolean
+        default: true
   push:
     branches: [main]
     paths:
@@ -67,13 +72,22 @@ jobs:
           set -eux
           ROOTS=""
           for d in work/smali/classes*/; do ROOTS="$ROOTS $d"; done
-          python3 patch/apply440.py $ROOTS --strict --touched-out work/touched.txt
+          if [ "${{ github.event.inputs.apply_patches || 'true' }}" = "false" ]; then
+            echo "对照包模式: 跳过 smali 补丁"
+            : > work/touched.txt
+          else
+            python3 patch/apply440.py $ROOTS --strict --touched-out work/touched.txt
+          fi
 
       - name: 静态闸门
         run: |
           set -eux
-          mapfile -t TOUCHED < work/touched.txt
+          mapfile -t TOUCHED < work/touched.txt || true
           echo "闸门覆盖 ${#TOUCHED[@]} 个改动文件"
+          if [ "${#TOUCHED[@]}" -eq 0 ]; then
+            echo "○ 无改动文件, 跳过闸门 (对照包模式)"
+            exit 0
+          fi
           # 寄存器越界: 抓"把参数寄存器当局部变量" (会导致 this 被覆盖 -> VerifyError)
           python3 tools/smali_regcheck.py "${TOUCHED[@]}"
           # 类引用存在性: 抓"引用了包里不存在的类" (smali 汇编不校验, 运行期才崩)
@@ -86,7 +100,7 @@ jobs:
           for d in work/smali/classes*/; do
             n=$(basename "$d")
             java -Xmx2g -cp "$CP" com.android.tools.smali.smali.Main \
-              assemble "$d" -o "work/new_dex/$n.dex"
+              assemble "$d" -o "work/new_dex/$n.dex" -a 24
             printf "  %s class_defs=%s\n" "$n.dex" \
               "$(od -A n -t u4 -j 96 -N 4 "work/new_dex/$n.dex" | tr -d ' ')"
           done
