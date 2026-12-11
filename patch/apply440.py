@@ -111,7 +111,7 @@ def main() -> int:
             lines[s:e] = p["body"].replace("%SIG%", sig).split("\n")
         target.write_text("\n".join(lines), encoding="utf-8")
         touched.append(str(target.resolve()))
-        print(f"OK    {p['name']} -> {target.relative_to(roots[0]) if str(target).startswith(str(roots[0])) else target.name}")
+        print(f"OK    {p['name']} -> {target.name} ({target.parent.name})")
 
     if a.touched_out:
         a.touched_out.write_text("\n".join(touched) + "\n", encoding="utf-8")
