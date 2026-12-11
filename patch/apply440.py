@@ -24,10 +24,15 @@ from pathlib import Path
 # ---------------------------------------------------------------- 补丁定义
 PATCHES = [
     dict(
-        name="#1 广告策略恒为不可用 (EffectiveAdPolicy.isReadyToServe)",
-        file="com/example/newtoolbox/data/config/EffectiveAdPolicy.smali",
-        method="isReadyToServe()Z",
-        body=""".method public final isReadyToServe()Z
+        name="#1 广告策略恒为不可用",
+        candidates=[
+            # 4.4.x / 4.5.x: 未混淆, 类名可读
+            ("com/example/newtoolbox/data/config/EffectiveAdPolicy.smali", "isReadyToServe()Z"),
+            # 4.6.0: 作者对自己的代码开了 R8, 策略类被改名成 o/fr3,
+            # isReadyToServe -> b() (a() 是"是否要弹全局门禁", 它内部先调 b())
+            ("o/fr3.smali", "b()Z"),
+        ],
+        body=""".method public final %SIG%
     .registers 2
 
     const/4 v0, 0x0
@@ -36,14 +41,16 @@ PATCHES = [
 .end method""",
     ),
     dict(
-        name="#3 广告 SDK 拿不到 appId (AppAdManager.initSdkIfNeeded)",
-        file="com/example/newtoolbox/data/ad/AppAdManager.smali",
-        method="initSdkIfNeeded(Landroid/content/Context;Ljava/lang/String;Z)V",
-        # 不能直接 return-void: 调用方紧接着要读 SDK 状态, 掐掉初始化会 NPE 闪退 (实测)。
-        # 这里只把 appId 参数置空, 原方法体照常执行 —— 它内部本来就有 p2.length() 的
-        # 判空分支, 空 appId 会自己走"不初始化"路径, 状态机保持完整。
-        inject='''const-string p2, ""
-''',
+        name="#3 广告 SDK 拿不到 appId",
+        candidates=[
+            ("com/example/newtoolbox/data/ad/AppAdManager.smali",
+             "initSdkIfNeeded(Landroid/content/Context;Ljava/lang/String;Z)V"),
+            # 4.6.0: AppAdManager -> o/nr, initSdkIfNeeded -> k(Context,String)
+            ("o/nr.smali", "k(Landroid/content/Context;Ljava/lang/String;)V"),
+        ],
+        # 不能 return-void: 调用方紧接着要读 SDK 状态, 掐掉会 NPE 闪退 (实测)。
+        # 只把 appId 置空, 原方法体的判空分支会自己走"不初始化"路径。
+        inject='const-string p1, ""',
     ),
 ]
 
@@ -76,21 +83,22 @@ def main() -> int:
     for p in PATCHES:
         if not any(p["name"].startswith(w) for w in want):
             continue
-        target = None
-        for r in roots:
-            f = r / p["file"]
-            if f.exists():
-                target = f
+        target = span = None
+        # 按候选顺序找第一个"文件在且方法在"的
+        for rel, sig in p["candidates"]:
+            for r in roots:
+                f = r / rel
+                if not f.exists():
+                    continue
+                ln = f.read_text(encoding="utf-8").split("\n")
+                sp = find_method(ln, sig)
+                if sp:
+                    target, span, lines = f, sp, ln
+                    break
+            if target:
                 break
         if target is None:
-            missed.append(p["name"] + " (找不到类文件)")
-            print(f"MISS  {p['name']}")
-            continue
-
-        lines = target.read_text(encoding="utf-8").split("\n")
-        span = find_method(lines, p["method"])
-        if span is None:
-            missed.append(p["name"] + " (找不到方法)")
+            missed.append(p["name"] + " (所有候选都没命中)")
             print(f"MISS  {p['name']}")
             continue
 
@@ -100,10 +108,10 @@ def main() -> int:
             reg = next(k for k in range(s, e) if lines[k].strip().startswith(".registers"))
             lines[reg + 1:reg + 1] = p["inject"].rstrip("\n").split("\n")
         else:
-            lines[s:e] = p["body"].split("\n")
+            lines[s:e] = p["body"].replace("%SIG%", sig).split("\n")
         target.write_text("\n".join(lines), encoding="utf-8")
         touched.append(str(target.resolve()))
-        print(f"OK    {p['name']} -> {p['file']}")
+        print(f"OK    {p['name']} -> {target.relative_to(roots[0]) if str(target).startswith(str(roots[0])) else target.name}")
 
     if a.touched_out:
         a.touched_out.write_text("\n".join(touched) + "\n", encoding="utf-8")
