@@ -30,7 +30,7 @@ on:
       - '.github/workflows/slim440.yml'
       - 'patch/apply440.py'
       - 'tools/**'
-      - 'base/test440.apk'
+      - 'base/test450.apk'
 
 # 发布 Release 需要写权限 (默认 token 是只读, 不写会 403)
 permissions:
@@ -51,15 +51,15 @@ jobs:
       - name: 基线检查
         run: |
           set -eux
-          ls -la base/test440.apk
-          unzip -l base/test440.apk | grep -c "classes.*\.dex"
+          ls -la base/test450.apk
+          unzip -l base/test450.apk | grep -c "classes.*\.dex"
 
       - name: 反汇编 8 个 dex
         run: |
           set -eux
           rm -rf work/smali work/new_dex
           mkdir -p work/smali work/new_dex
-          unzip -o -q base/test440.apk 'classes*.dex' -d work/dex
+          unzip -o -q base/test450.apk 'classes*.dex' -d work/dex
           CP="tools/smali-baksmali-3.0.10.jar:tools/smali-dexlib2-3.0.10.jar:tools/smali-util-3.0.10.jar:tools/guava.jar:tools/jcommander.jar:tools/antlr-runtime.jar"
           for d in work/dex/classes*.dex; do
             n=$(basename "$d" .dex)
@@ -111,7 +111,7 @@ jobs:
         run: |
           set -eux
           mkdir -p work/am
-          unzip -o -q base/test440.apk AndroidManifest.xml -d work/am
+          unzip -o -q base/test450.apk AndroidManifest.xml -d work/am
           # 只删声明, 不碰字符串池。保留: 听歌/下载/后台播放/相机录音/壁纸/手电筒。
           # 4.4.0 的 dex 侧还没剪枝广告类, 所以这里只摘权限、不动组件声明 ——
           # 组件删了但类还在, 启动时会走到不存在的入口 (上一版闪退就是这么来的)。
@@ -142,14 +142,14 @@ jobs:
           for f in work/new_dex/*.dex; do
             SETS="$SETS --set $(basename "$f")=$f"
           done
-          python3 tools/repack.py base/test440.apk out/apertus440-unsigned.apk \
+          python3 tools/repack.py base/test450.apk out/apertus450-unsigned.apk \
             --set AndroidManifest.xml=work/am/AndroidManifest.xml $SETS
 
       - name: 对齐 + 签名
         run: |
           set -eux
           java -jar tools/uber-apk-signer-1.3.0.jar \
-            -a out/apertus440-unsigned.apk -o out/signed \
+            -a out/apertus450-unsigned.apk -o out/signed \
             --ks keystore/zhiyin.jks --ksAlias zhiyin \
             --ksPass zhiyin2026 --ksKeyPass zhiyin2026 --verbose
 
@@ -166,13 +166,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eux
-          TAG=latest-440
-          TITLE="Apertus 4.4.0 构建 ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+          TAG=latest-450
+          TITLE="Apertus 4.5.0 构建 ($(date -u +'%Y-%m-%d %H:%M UTC'))"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
-              --notes "4.4.0 去广告 (#1 广告策略恒不可用 + #3 不初始化广告 SDK) + 权限最小化。提交: $GITHUB_SHA"
+              --notes "4.5.0 去广告 (#1 广告策略恒不可用 + #3 不初始化广告 SDK) + 权限最小化。提交: $GITHUB_SHA"
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
-              --notes "4.4.0 去广告 (#1 广告策略恒不可用 + #3 不初始化广告 SDK) + 权限最小化。提交: $GITHUB_SHA"
+              --notes "4.5.0 去广告 (#1 广告策略恒不可用 + #3 不初始化广告 SDK) + 权限最小化。提交: $GITHUB_SHA"
           fi
           gh release upload "$TAG" out/signed/*.apk --clobber --repo "$GITHUB_REPOSITORY"
