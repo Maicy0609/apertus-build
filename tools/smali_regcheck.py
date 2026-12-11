@@ -87,6 +87,11 @@ def check_method(lines, path, base, problems):
         s = l.strip()
         if not s or s.startswith(('.', '#', ':')):
             continue
+        # 关键: 先把类描述符 (Lo/p4;) 和成员名 (->xxx) 剔掉再找寄存器。
+        # 否则 `sget-object v1, Lo/p4;->a:Lo/p4;` 里的 p4 会被误当成参数寄存器 ——
+        # 混淆后的短类名 (o/p4) 特别容易撞上。
+        s = re.sub(r'L[^;\s]*;', ' ', s)
+        s = re.sub(r'->\S+', ' ', s)
         for v in VREF.findall(s):
             if int(v) >= loc:
                 problems.append(
