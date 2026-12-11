@@ -95,6 +95,45 @@ jobs:
           # 类引用存在性: 抓"引用了包里不存在的类" (smali 汇编不校验, 运行期才崩)
           python3 tools/smali_refcheck.py --roots work/smali/classes* --check "${TOUCHED[@]}"
 
+      - name: 类名快照 (剪枝前)
+        run: |
+          set -eux
+          python3 tools/classrefcheck.py --dump-names work/before.txt --before work/smali/classes*
+
+      - name: 空壳化 com/hzhj/openads (类型桥, 必须在删 SDK 之前)
+        run: |
+          set -eux
+          python3 tools/stub_openads.py work/smali/classes*
+
+      - name: 删除广告 SDK 目录
+        run: |
+          set -eux
+          # 4.6.0 里这些包全是广告/统计 SDK:
+          #   byazt/kwad/kwai/kuaishou 快手系, beizi 倍孜, mobads Baidu, octopus 章鱼,
+          #   bytedance/bykv 穿山甲, qq/e 优量汇, baidu/mobstat 统计, hj 聚合层
+          for d in work/smali/classes*/; do
+            for p in com/byazt com/kwad com/kwai com/kuaishou com/beizi com/mobads \
+                     com/octopus com/bytedance com/bykv com/qq/e com/baidu/mobads \
+                     com/baidu/mobstat com/hj; do
+              if [ -d "$d/$p" ]; then rm -rf "$d/$p"; echo "  rm $p"; fi
+            done
+          done
+          echo "初删后剩余: $(find work/smali -name '*.smali' | wc -l)"
+
+      - name: 传递闭包剪枝
+        run: |
+          set -eux
+          # 保护 App 自身: com/example/ (可读包) + Lo/ (R8 混淆后的自有代码) + 类型桥
+          python3 tools/prune_transitive.py --before-names work/before.txt \
+            --protect Lcom/example/ --protect Lo/ --protect Lcom/hzhj/openads/ \
+            $(for d in work/smali/classes*/; do echo --root "$d"; done)
+          echo "剪枝后剩余: $(find work/smali -name '*.smali' | wc -l)"
+
+      - name: 引用完整性检查 (删类闸门)
+        run: |
+          set -eux
+          python3 tools/classrefcheck.py --before-names work/before.txt --after work/smali/classes*
+
       - name: 重新汇编
         run: |
           set -eux

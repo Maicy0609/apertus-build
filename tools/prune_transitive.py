@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from classrefcheck import TYPE_IN_SIG, collect  # noqa: E402
 
+# 默认保护 3.x 的命名空间; 4.4+ 用 --protect 覆盖
 PROTECTED = ("Lcom/zhiyin/", "Lcom/hzhj/openads/")
 
 # 整份 smali 文本里出现的所有类引用: 包含方法体里的 invoke / new-instance /
@@ -32,8 +33,11 @@ PROTECTED = ("Lcom/zhiyin/", "Lcom/hzhj/openads/")
 ANY_REF = re.compile(r"L[A-Za-z0-9_$/]+;")
 
 
+PROTECT_LIST = list(PROTECTED)
+
+
 def is_protected(cls: str) -> bool:
-    return cls.startswith(PROTECTED)
+    return any(cls.startswith(p) for p in PROTECT_LIST)
 
 
 def refs_of(info) -> set:
@@ -62,9 +66,16 @@ def main() -> int:
     ap.add_argument("--root", action="append", required=True)
     ap.add_argument("--before-names", type=Path,
                     help="删类之前的类名快照; 用它作为 deleted 的种子")
+    ap.add_argument("--protect", action="append", default=[],
+                    help="永不自动删除的类前缀, 如 Lcom/example/ 或 Lo/ (可重复)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--max-rounds", type=int, default=40)
     args = ap.parse_args()
+
+    global PROTECT_LIST
+    if args.protect:
+        PROTECT_LIST = list(args.protect)
+    print(f"保护前缀: {PROTECT_LIST}")
 
     names, refs = set(), {}
     for r in args.root:
