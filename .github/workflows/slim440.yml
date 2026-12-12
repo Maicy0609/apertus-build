@@ -125,7 +125,7 @@ jobs:
           set -eux
           # 保护 App 自身: com/example/ (可读包) + Lo/ (R8 混淆后的自有代码) + 类型桥
           python3 tools/prune_transitive.py --before-names work/before.txt \
-            --protect Lcom/example/ --protect Lo/ --protect Lcom/hzhj/openads/ \
+            --protect Lcom/example/ --protect Lcom/hzhj/openads/ \
             $(for d in work/smali/classes*/; do echo --root "$d"; done)
           echo "剪枝后剩余: $(find work/smali -name '*.smali' | wc -l)"
 
