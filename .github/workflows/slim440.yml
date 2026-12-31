@@ -100,19 +100,19 @@ jobs:
           python3 tools/smali_refcheck.py --roots work/smali/classes* --check "${TOUCHED[@]}"
 
       - name: 类名快照 (剪枝前)
-        if: ${{ github.event.inputs.run_prune }}
+        if: ${{ github.event.inputs.run_prune == 'true' }}
         run: |
           set -eux
           python3 tools/classrefcheck.py --dump-names work/before.txt --before work/smali/classes*
 
       - name: 空壳化 com/hzhj/openads (类型桥, 必须在删 SDK 之前)
-        if: ${{ github.event.inputs.run_prune }}
+        if: ${{ github.event.inputs.run_prune == 'true' }}
         run: |
           set -eux
           python3 tools/stub_openads.py work/smali/classes*
 
       - name: 删除广告 SDK 目录
-        if: ${{ github.event.inputs.run_prune }}
+        if: ${{ github.event.inputs.run_prune == 'true' }}
         run: |
           set -eux
           # 4.7.0 里这些包全是广告/统计 SDK:
@@ -128,7 +128,7 @@ jobs:
           echo "初删后剩余: $(find work/smali -name '*.smali' | wc -l)"
 
       - name: 传递闭包剪枝
-        if: ${{ github.event.inputs.run_prune }}
+        if: ${{ github.event.inputs.run_prune == 'true' }}
         run: |
           set -eux
           # 保护 App 自身: com/example/ (可读包) + Lo/ (R8 混淆后的自有代码) + 类型桥
@@ -138,7 +138,7 @@ jobs:
           echo "剪枝后剩余: $(find work/smali -name '*.smali' | wc -l)"
 
       - name: 引用完整性检查 (删类闸门)
-        if: ${{ github.event.inputs.run_prune }}
+        if: ${{ github.event.inputs.run_prune == 'true' }}
         run: |
           set -eux
           python3 tools/classrefcheck.py --before-names work/before.txt --after work/smali/classes*
