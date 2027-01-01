@@ -33,6 +33,8 @@ PATCHES = [
             ("o/fr3.smali", "b()Z"),
             # 4.7.0: 又换了一批 R8 短名 (策略类 fr3 -> jm4)
             ("o/jm4.smali", "b()Z"),
+            # 4.8.0: 又一轮 R8 改名 (策略类 jm4 -> a65, 判定方法 b -> c)
+            ("o/a65.smali", "c()Z"),
         ],
         body=""".method public final %SIG%
     .registers 2
@@ -51,6 +53,8 @@ PATCHES = [
             ("o/nr.smali", "k(Landroid/content/Context;Ljava/lang/String;)V"),
             # 4.7.0: 广告管理类 nr -> ht, 初始化方法 k -> l
             ("o/ht.smali", "l(Landroid/content/Context;Ljava/lang/String;)V"),
+            # 4.8.0: 广告管理 ht -> zt, 初始化 l -> m
+            ("o/zt.smali", "m(Landroid/content/Context;Ljava/lang/String;)V"),
         ],
         # 不能 return-void: 调用方紧接着要读 SDK 状态, 掐掉会 NPE 闪退 (实测)。
         # 只把 appId 置空, 原方法体的判空分支会自己走"不初始化"路径。
