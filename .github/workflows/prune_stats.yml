@@ -1,0 +1,33 @@
+name: prune-stats
+
+# 只算不删: 统计"删掉广告 SDK 目录后, 还有多少 SDK 类是真没被 App 用到的"
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 反汇编
+        run: |
+          set -eux
+          mkdir -p work/smali work/dex
+          unzip -o -q base/test470.apk 'classes*.dex' -d work/dex
+          CP="tools/smali-baksmali-3.0.10.jar:tools/smali-dexlib2-3.0.10.jar:tools/smali-util-3.0.10.jar:tools/guava.jar:tools/jcommander.jar:tools/antlr-runtime.jar"
+          for d in work/dex/classes*.dex; do
+            n=$(basename "$d" .dex)
+            java -Xmx2g -cp "$CP" com.android.tools.smali.baksmali.Main d "$d" -o "work/smali/$n"
+          done
+      - name: 闭包统计
+        run: |
+          set -eux
+          python3 tools/closure_stats.py $(for d in work/smali/classes*/; do echo --root "$d"; done)
