@@ -165,7 +165,6 @@ jobs:
           # 组件删了但类还在, 启动时会走到不存在的入口 (上一版闪退就是这么来的)。
           python3 tools/axml_strip.py work/am/AndroidManifest.xml --only-permissions \
             --drop-permission android.permission.SYSTEM_ALERT_WINDOW \
-            --drop-permission android.permission.MANAGE_EXTERNAL_STORAGE \
             --drop-permission android.permission.QUERY_ALL_PACKAGES \
             --drop-permission android.permission.REQUEST_INSTALL_PACKAGES \
             --drop-permission android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS \
